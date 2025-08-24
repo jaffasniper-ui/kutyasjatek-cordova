@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+  <meta charset="UTF-8">
+  <title>Kutyás csontgyűjtő játék</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #e2e2de;
+      height: 100vh;
+      overflow: hidden;
+      position: relative;
+      font-family: sans-serif;
+    }
+
+    #introDog {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 100;
+      cursor: pointer;
+      transition: opacity 0.8s ease;
+    }
+
+    #introDog.hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #dog {
+      position: absolute;
+      top: 0;
+      left: -150px;
+      width: 150px;
+      transition: left 2s linear, top 2s linear;
+      z-index: 10;
+    }
+
+    .bone {
+      position: absolute;
+      width: 40px;
+      cursor: pointer;
+      z-index: 5;
+      animation: float 2s infinite ease-in-out;
+    }
+
+    .gold {
+      filter: sepia(1) hue-rotate(20deg) brightness(1.8);
+    }
+
+    .rare {
+      transform: scale(1.2);
+    }
+
+    @keyframes float {
+      0% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+      100% { transform: translateY(0); }
+    }
+
+    .fragment {
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      background: #ccc;
+      border-radius: 50%;
+      animation: explode 0.6s ease-out forwards;
+      z-index: 1;
+    }
+
+    @keyframes explode {
+      0% { transform: scale(1) translate(0, 0); opacity: 1; }
+      100% {
+        transform: scale(0.5) translate(
+          calc(-50px + 100px * var(--rand-x)),
+          calc(-50px + 100px * var(--rand-y))
+        );
+        opacity: 0;
+      }
+    }
+
+    #score {
+      position: absolute;
+      top: 10px;
+      left: 10px;
+      font-size: 20px;
+      background: #fff;
+      padding: 8px 12px;
+      border-radius: 8px;
+      box-shadow: 0 0 5px rgba(0,0,0,0.2);
+      z-index: 20;
+    }
+
+    #controls {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      z-index: 20;
+      display: none;
+    }
+
+    #controls button {
+      margin-left: 5px;
+      padding: 8px 12px;
+      font-size: 16px;
+      border: none;
+      border-radius: 6px;
+      background-color: #4caf50;
+      color: white;
+      cursor: pointer;
+    }
+
+    #controls button.stop {
+      background-color: #f44336;
+    }
+
+    #milestone {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: gold;
+      color: black;
+      padding: 20px 30px;
+      font-size: 24px;
+      border-radius: 12px;
+      box-shadow: 0 0 20px rgba(0,0,0,0.3);
+      z-index: 100;
+      display: none;
+      animation: bounceFade 3s ease-out forwards;
+    }
+
+    @keyframes bounceFade {
+      0% { transform: translate(-50%, -50%) scale(0.5); opacity: 0; }
+      20% { transform: translate(-50%, -50%) scale(1.2); opacity: 1; }
+      50% { transform: translate(-50%, -50%) scale(1); }
+      80% { opacity: 1; }
+      100% { opacity: 0; transform: translate(-50%, -50%) scale(0.5); }
+    }
+  </style>
+</head>
+<body>
+  <img id="introDog" src="https://i.postimg.cc/DyNJrSCK/Copilot-20250824-174304.png" alt="Kutyus nyitókép" 
+   style="position:absolute; top:50%; left:50%; transform:translate(-50%, -50%); z-index:100; cursor:pointer;">
+  <div id="score">Pont: 0</div>
+  <div id="controls">
+    <button id="start">Start</button>
+    <button id="stop" class="stop">Stop</button>
+  </div>
+
+  <div id="milestone">🎉 Elértél egy mérföldkövet! 🎖️</div>
+  <img id="dog" src="https://i.pinimg.com/originals/16/b2/b3/16b2b38d1acedd03c56fbb029fd9cf00.gif" alt="Sétáló kutyus">
+  <audio id="bark-sound" src="https://raw.githubusercontent.com/jaffasniper-ui/dog/main/dog-bark-179915.mp3" preload="auto"></audio>
+  <audio id="bg-music" src="https://raw.githubusercontent.com/jaffasniper-ui/dog/main/happy-fun-positive-day-313390%20(1).mp3" loop preload="auto"></audio>
+
+  <script>
+    const controls = document.getElementById("controls");
+    const introDog = document.getElementById("introDog");
+    const dog = document.getElementById("dog");
+    const bark = document.getElementById("bark-sound");
+    const bgMusic = document.getElementById("bg-music");
+    const scoreDisplay = document.getElementById("score");
+    const startBtn = document.getElementById("start");
+    const stopBtn = document.getElementById("stop");
+    const milestone = document.getElementById("milestone");
+
+    let score = 0;
+    let boneInterval = null;
+    let nextMilestone = 50;
+
+    const boneTypes = [
+      { src: "https://pngimg.com/uploads/bone/bone_PNG35.png", points: 1, class: "" },
+      { src: "https://pngimg.com/uploads/bone/bone_PNG35.png", points: 5, class: "gold" },
+      { src: "https://pngimg.com/uploads/bone/bone_PNG35.png", points: 10, class: "rare" }
+    ];
+
+    function getRandomBoneType() {
+      const rand = Math.random();
+      if (rand < 0.7) return boneTypes[0];
+      else if (rand < 0.9) return boneTypes[1];
+      else return boneTypes[2];
+    }
+
+    function moveDogTo(x, y, callback) {
+      dog.style.left = x + "px";
+      dog.style.top = y + "px";
+      setTimeout(callback, 2000);
+    }
+    
+    function launchConfetti(x, y) {
+      for (let i = 0; i < 30; i++) {
+        const confetti = document.createElement("div");
+        confetti.className = "fragment";
+        confetti.style.top = y + "px";
+        confetti.style.left = x + "px";
+        confetti.style.setProperty("--rand-x", Math.random());
+        confetti.style.setProperty("--rand-y", Math.random());
+        confetti.style.background = `hsl(${Math.random() * 360}, 100%, 50%)`;
+        document.body.appendChild(confetti);
+        setTimeout(() => confetti.remove(), 600);
+      }
+    }
+
+    introDog.addEventListener("click", () => {
+      bark.play();
+      launchConfetti(window.innerWidth / 2, window.innerHeight / 2);
+        introDog.style.opacity = "0";
+        introDog.style.pointerEvents = "none";
+      setTimeout(() => {
+        introDog.style.display = "none";
+        scoreDisplay.style.display = "block";
+        controls.style.display = "block";
+        bgMusic.play();
+      }, 800);
+    });
+
+    function showMilestone() {
+      milestone.style.display = "block";
+      milestone.style.animation = "none";
+      void milestone.offsetWidth;
+      milestone.style.animation = "bounceFade 3s ease-out forwards";
+    }
+
+    function createBone() {
+      const bone = document.createElement("img");
+      const type = getRandomBoneType();
+
+      bone.src = type.src;
+      bone.className = "bone " + type.class;
+      bone.dataset.points = type.points;
+
+      const top = Math.random() * (window.innerHeight - 80);
+      const left = Math.random() * (window.innerWidth - 80);
+      bone.style.top = top + "px";
+      bone.style.left = left + "px";
+
+      bone.onclick = () => {
+        moveDogTo(left, top, () => {
+          bark.play();
+
+          for (let i = 0; i < 20; i++) {
+            const frag = document.createElement("div");
+            frag.className = "fragment";
+            frag.style.top = top + "px";
+            frag.style.left = left + "px";
+            frag.style.setProperty("--rand-x", Math.random());
+            frag.style.setProperty("--rand-y", Math.random());
+            document.body.appendChild(frag);
+            setTimeout(() => frag.remove(), 600);
+          }
+
+          bone.remove();
+          score += parseInt(bone.dataset.points);
+          scoreDisplay.textContent = "Pont: " + score;
+
+          if (score >= nextMilestone) {
+            showMilestone();
+            nextMilestone += 50;
+          }
+        });
+      };
+
+      document.body.appendChild(bone);
+    }
+
+    startBtn.onclick = () => {
+      if (!boneInterval) {
+        boneInterval = setInterval(createBone, 2000);
+        bgMusic.play();
+      }
+    };
+
+    stopBtn.onclick = () => {
+      clearInterval(boneInterval);
+      boneInterval = null;
+      document.querySelectorAll(".bone").forEach(bone => bone.remove());
+      bgMusic.pause();
+      bgMusic.currentTime = 0;
+    };
+  </script>
+</body>
+</html>
